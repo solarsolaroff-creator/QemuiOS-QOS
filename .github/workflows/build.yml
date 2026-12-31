@@ -1,0 +1,28 @@
+name: Build engine
+on: workflow_dispatch
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: blake-lucas/qemu-ios
+          ref: caccc2bd009c066718695ef20ac83e3541c45fcb
+          path: engine
+      - name: Build qemu-ios for Android arm64
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build pkg-config python3-venv autoconf automake libtool gettext texinfo nasm
+          python3 -m pip install -q meson==1.7.0 tomli
+          NDK=$ANDROID_NDK_LATEST_HOME
+          B=$GITHUB_WORKSPACE/out
+          python3 engine/contrib/portable/build-deps.py $B/deps --abi arm64-v8a --ndk $NDK --meson meson
+          python3 engine/contrib/portable/build-crypto-deps.py $B/crypto --abi arm64-v8a --ndk $NDK
+          python3 engine/contrib/portable/build-engine.py $B/engine --abi arm64-v8a --ndk $NDK --prefix $B/deps/prefix --crypto-prefix $B/crypto/prefix
+          mkdir dist && find $B/engine -maxdepth 1 -name '*.so' -exec cp {} dist/ \;
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qemu-ios-android
+          path: dist
