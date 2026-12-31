@@ -15,6 +15,8 @@ public class Main extends Activity {
     static final String URL0 = "https://github.com/devos50/qemu-ios/releases/download/n72ap_v1/";
     static java.lang.Process qemu;
     static volatile DataOutputStream out;
+    static Main current;
+    static String last;
     boolean you, dark, running;
     String status = "iPod touch 2G. Первый запуск скачает около 250 МБ.";
     TextView info; Screen screen;
@@ -25,8 +27,12 @@ public class Main extends Activity {
         you = getPreferences(0).getBoolean("you", true);
         dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        current = this;
+        if (last != null) status = last;
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         draw();
     }
+    @Override public void onBackPressed() { moveTaskToBack(true); }
     int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
     int sys(int id, int f) { return you && Build.VERSION.SDK_INT >= 31 ? getColor(id) : f; }
     GradientDrawable shape(int color, int r) { GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(dp(r)); return g; }
@@ -68,7 +74,10 @@ public class Main extends Activity {
         }
         setContentView(root);
     }
-    void say(String s) { runOnUiThread(() -> { status = s; info.setText(s); }); }
+    void say(String s) {
+        last = s; Keep.update(s);
+        runOnUiThread(() -> { Main m = current; m.status = s; if (m.info != null) m.info.setText(s); });
+    }
 
     void fetch(String name, File to) throws IOException {
         if (to.exists()) return;
@@ -97,10 +106,11 @@ public class Main extends Activity {
     }
     void start() {
         running = true; draw();
+        startForegroundService(new android.content.Intent(this, Keep.class));
         new Thread(() -> {
             try {
                 File d = getFilesDir(), rom = new File(d, "bootrom_240_4"), nor = new File(d, "nor_n72ap.bin"), nand = new File(d, "nand");
-                if (qemu == null || !qemu.isAlive()) {
+                synchronized (Main.class) { if (qemu == null || !qemu.isAlive()) {
                     fetch(rom.getName(), rom); fetch(nor.getName(), nor);
                     if (!nand.exists()) { File zip = new File(d, "nand_n72ap.zip"); fetch(zip.getName(), zip); unzip(zip, nand); }
                     File inner = new File(nand, "nand");
@@ -113,7 +123,7 @@ public class Main extends Activity {
                     pb.environment().put("TMPDIR", getCacheDir().getPath());
                     pb.redirectErrorStream(true).redirectOutput(new File(d, "qemu.log"));
                     qemu = pb.start();
-                }
+                } }
                 say("Загрузка iOS. Это может занять несколько минут.");
                 vnc();
             } catch (Exception e) {
@@ -122,6 +132,7 @@ public class Main extends Activity {
                     f.seek(Math.max(0, f.length() - 600)); byte[] tail = new byte[(int) (f.length() - f.getFilePointer())]; f.readFully(tail); log = new String(tail);
                 } catch (IOException ignored) { }
                 say("Ошибка: " + e + "\n" + log);
+                stopService(new android.content.Intent(this, Keep.class));
             }
         }).start();
     }
