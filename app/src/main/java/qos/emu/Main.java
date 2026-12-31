@@ -1,81 +1,186 @@
 package qos.emu;
 import android.app.Activity;
 import android.content.res.Configuration;
-import android.graphics.Typeface;
+import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
-import android.os.Bundle;
-import android.view.Gravity;
-import android.view.View;
+import android.os.*;
+import android.view.*;
 import android.widget.*;
-import java.io.File;
+import java.io.*;
+import java.net.*;
+import java.util.concurrent.*;
+import java.util.zip.*;
 
 public class Main extends Activity {
-    static { System.loadLibrary("bridge"); }
-    static native String probe(String path);
-    boolean you, dark;
-    String status = "Движок ещё не проверен";
+    static final String URL0 = "https://github.com/devos50/qemu-ios/releases/download/n72ap_v1/";
+    static Process qemu;
+    static volatile DataOutputStream out;
+    boolean you, dark, running;
+    String status = "iPod touch 2G. Первый запуск скачает около 250 МБ.";
+    TextView info; Screen screen;
+    final ExecutorService sender = Executors.newSingleThreadExecutor();
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         you = getPreferences(0).getBoolean("you", true);
         dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         draw();
     }
     int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
-    int sys(int id, int fallback) { return you && Build.VERSION.SDK_INT >= 31 ? getColor(id) : fallback; }
-    GradientDrawable shape(int color, int radius) { GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(dp(radius)); return g; }
-    TextView text(String s, int size, int color) { TextView t = new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color); return t; }
-    Button button(String s, int bg, int fg, Runnable r) {
-        Button x = new Button(this); x.setText(s); x.setAllCaps(!you); x.setTextColor(fg); x.setStateListAnimator(null);
-        x.setBackground(shape(bg, you ? 40 : 4)); x.setOnClickListener(v -> r.run()); return x;
+    int sys(int id, int f) { return you && Build.VERSION.SDK_INT >= 31 ? getColor(id) : f; }
+    GradientDrawable shape(int color, int r) { GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(dp(r)); return g; }
+    int primary() { return sys(android.R.color.system_accent1_600, you ? 0xFF6750A4 : 0xFF6200EE); }
+    Button button(String s, Runnable r) {
+        Button x = new Button(this); x.setText(s); x.setAllCaps(!you); x.setTextColor(-1); x.setStateListAnimator(null);
+        x.setBackground(shape(primary(), you ? 40 : 4)); x.setOnClickListener(v -> r.run()); return x;
     }
-    void add(LinearLayout to, View v, int w, int h) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h); p.setMargins(dp(8), dp(8), dp(8), dp(8)); to.addView(v, p); }
+    LinearLayout.LayoutParams lp(int w, int h, float weight) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h, weight); p.setMargins(dp(6), dp(6), dp(6), dp(6)); return p; }
 
     void draw() {
-        int primary = sys(android.R.color.system_accent1_600, you ? 0xFF6750A4 : 0xFF6200EE);
-        int second = sys(android.R.color.system_accent2_200, you ? 0xFFCCC2DC : 0xFF03DAC6);
-        int third = sys(android.R.color.system_accent3_200, you ? 0xFFEFB8C8 : 0xFF03DAC6);
-        int back = dark ? 0xFF121212 : you ? sys(android.R.color.system_neutral1_50, 0xFFFEF7FF) : 0xFFFFFFFF;
-        int card = dark ? 0xFF252329 : you ? sys(android.R.color.system_accent1_50, 0xFFF3EDF7) : 0xFFF5F5F5;
-        int fg = dark ? 0xFFFFFFFF : 0xFF1D1B20;
-        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(back);
-        root.setFitsSystemWindows(true);
-        TextView title = text("QemuiOS", you ? 40 : 20, you ? fg : 0xFFFFFFFF);
-        title.setPadding(dp(16), dp(you ? 32 : 16), dp(16), dp(16));
-        if (!you) title.setBackgroundColor(primary); else title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
-        if (you) {
-            LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER);
-            int[] colors = {primary, second, third, primary, second};
-            int[] radius = {100, 24, 100, 8, 40};
-            for (int i = 0; i < 5; i++) {
-                View v = new View(this); v.setBackground(shape(colors[i], radius[i]));
-                if (i == 3) { v.setRotation(45); }
-                add(row, v, dp(i == 2 ? 84 : 44), dp(44));
+        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setFitsSystemWindows(true);
+        root.setBackgroundColor(dark ? 0xFF121212 : you ? sys(android.R.color.system_neutral1_50, 0xFFFEF7FF) : -1);
+        int fg = dark ? -1 : 0xFF1D1B20;
+        if (!running) {
+            TextView t = new TextView(this); t.setText("QemuiOS"); t.setTextSize(you ? 40 : 20);
+            t.setPadding(dp(16), dp(20), dp(16), dp(16)); t.setTextColor(you ? fg : -1); if (!you) t.setBackgroundColor(primary());
+            root.addView(t);
+            if (you) {
+                LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER);
+                for (int r : new int[]{100, 16, 100, 4, 32}) { View v = new View(this); v.setBackground(shape(primary(), r)); row.addView(v, lp(dp(44), dp(44), 0)); }
+                root.addView(row);
             }
-            root.addView(row);
         }
-        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(16), dp(16), dp(16)); box.setBackground(shape(card, you ? 36 : 4)); box.setElevation(you ? 0 : dp(2));
-        box.addView(text("Движок qemu-ios", 20, fg));
-        box.addView(text(status, 14, fg));
-        add(root, box, -1, -2);
-        add(root, button("Проверить движок", primary, 0xFFFFFFFF, this::check), -1, dp(56));
-        add(root, button(you ? "Стиль: Material You" : "Стиль: Material 2", second, 0xFF1D1B20, () -> {
-            you = !you; getPreferences(0).edit().putBoolean("you", you).apply(); draw(); }), -1, dp(56));
-        ScrollView s = new ScrollView(this); s.setFillViewport(true); s.setBackgroundColor(back); s.addView(root); setContentView(s);
+        info = new TextView(this); info.setText(status); info.setTextColor(fg); info.setPadding(dp(16), dp(8), dp(16), dp(8));
+        root.addView(info);
+        if (running) {
+            screen = new Screen(); root.addView(screen, lp(-1, 0, 1));
+            LinearLayout bar = new LinearLayout(this);
+            bar.addView(button("Home", () -> key('h')), lp(0, dp(52), 1));
+            bar.addView(button("Power (держать)", () -> {}), lp(0, dp(52), 1));
+            View power = bar.getChildAt(1);
+            power.setOnTouchListener((v, e) -> { if (e.getAction() == 0) keyState('p', true); else if (e.getAction() == 1 || e.getAction() == 3) keyState('p', false); return true; });
+            root.addView(bar);
+        } else {
+            root.addView(button("Начать", this::start), lp(-1, dp(56), 0));
+            root.addView(button(you ? "Стиль: Material You" : "Стиль: Material 2", () -> {
+                you = !you; getPreferences(0).edit().putBoolean("you", you).apply(); draw(); }), lp(-1, dp(56), 0));
+        }
+        setContentView(root);
     }
-    void check() {
-        String errors = ""; status = null;
-        File[] libs = new File(getApplicationInfo().nativeLibraryDir).listFiles();
-        if (libs != null) for (File f : libs) {
-            if (f.getName().equals("libbridge.so")) continue;
-            String r = probe(f.getAbsolutePath());
-            if (r.equals("ENGINE")) status = "Движок загружен: " + f.getName();
-            else if (r.startsWith("ERR")) errors += r + "\n";
+    void say(String s) { runOnUiThread(() -> { status = s; info.setText(s); }); }
+
+    void fetch(String name, File to) throws IOException {
+        if (to.exists()) return;
+        File part = new File(to.getPath() + ".part");
+        try (InputStream in = new URL(URL0 + name).openStream(); OutputStream o = new FileOutputStream(part)) {
+            byte[] buf = new byte[65536]; long done = 0, shown = 0;
+            for (int n; (n = in.read(buf)) > 0; ) { o.write(buf, 0, n); done += n; if (done - shown > 2000000) { shown = done; say(name + ": " + done / 1000000 + " МБ"); } }
         }
-        if (status == null) status = "Движок не найден\n" + errors;
-        draw();
+        if (!part.renameTo(to)) throw new IOException("rename " + name);
+    }
+    void unzip(File zip, File dir) throws IOException {
+        File tmp = new File(dir.getPath() + ".part");
+        try (ZipInputStream z = new ZipInputStream(new FileInputStream(zip))) {
+            byte[] buf = new byte[65536]; int count = 0;
+            for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
+                File f = new File(tmp, e.getName());
+                if (!f.getCanonicalPath().startsWith(tmp.getCanonicalPath())) throw new IOException("bad zip");
+                if (e.isDirectory()) continue;
+                f.getParentFile().mkdirs();
+                try (OutputStream o = new FileOutputStream(f)) { for (int n; (n = z.read(buf)) > 0; ) o.write(buf, 0, n); }
+                if (++count % 1000 == 0) say("Распаковка: " + count + " файлов");
+            }
+        }
+        if (!tmp.renameTo(dir)) throw new IOException("rename nand");
+        zip.delete();
+    }
+    void start() {
+        running = true; draw();
+        new Thread(() -> {
+            try {
+                File d = getFilesDir(), rom = new File(d, "bootrom_240_4"), nor = new File(d, "nor_n72ap.bin"), nand = new File(d, "nand");
+                if (qemu == null || !qemu.isAlive()) {
+                    fetch(rom.getName(), rom); fetch(nor.getName(), nor);
+                    if (!nand.exists()) { File zip = new File(d, "nand_n72ap.zip"); fetch(zip.getName(), zip); unzip(zip, nand); }
+                    File inner = new File(nand, "nand");
+                    File map = new File(d, "data/keymaps/en-us"); map.getParentFile().mkdirs();
+                    try (InputStream in = getAssets().open("en-us"); OutputStream o = new FileOutputStream(map)) { byte[] buf = new byte[8192]; for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n); }
+                    ProcessBuilder pb = new ProcessBuilder(getApplicationInfo().nativeLibraryDir + "/libqemu.so",
+                        "-L", new File(d, "data").getPath(),
+                        "-M", "iPod-Touch,bootrom=" + rom + ",nand=" + (inner.isDirectory() ? inner : nand) + ",nor=" + nor,
+                        "-cpu", "max", "-serial", "null", "-monitor", "none", "-display", "none", "-vnc", "127.0.0.1:0");
+                    pb.environment().put("TMPDIR", getCacheDir().getPath());
+                    pb.redirectErrorStream(true).redirectOutput(new File(d, "qemu.log"));
+                    qemu = pb.start();
+                }
+                say("Загрузка iOS. Это может занять несколько минут.");
+                vnc();
+            } catch (Exception e) {
+                String log = "";
+                try (RandomAccessFile f = new RandomAccessFile(new File(getFilesDir(), "qemu.log"), "r")) {
+                    f.seek(Math.max(0, f.length() - 600)); byte[] tail = new byte[(int) (f.length() - f.getFilePointer())]; f.readFully(tail); log = new String(tail);
+                } catch (IOException ignored) { }
+                say("Ошибка: " + e + "\n" + log);
+            }
+        }).start();
+    }
+    void vnc() throws Exception {
+        Socket s = null;
+        for (int i = 0; s == null; i++) {
+            try { s = new Socket("127.0.0.1", 5900); }
+            catch (IOException e) { if (i > 40 || !qemu.isAlive()) throw new IOException("эмулятор не запустился"); Thread.sleep(500); }
+        }
+        DataInputStream in = new DataInputStream(new BufferedInputStream(s.getInputStream()));
+        DataOutputStream o = new DataOutputStream(s.getOutputStream());
+        in.readFully(new byte[12]); o.writeBytes("RFB 003.008\n");
+        in.readFully(new byte[in.readUnsignedByte()]); o.write(1); in.readInt(); o.write(1);
+        int w = in.readUnsignedShort(), h = in.readUnsignedShort();
+        in.readFully(new byte[16]); in.readFully(new byte[in.readInt()]);
+        o.write(new byte[]{0,0,0,0, 32,24,0,1, 0,(byte)255,0,(byte)255,0,(byte)255, 16,8,0, 0,0,0});
+        o.write(new byte[]{2,0,0,2, 0,0,0,0, -1,-1,-1,33});
+        screen.resize(w, h); out = o; request(false);
+        while (true) {
+            int type = in.readUnsignedByte();
+            if (type == 2) continue;
+            if (type == 3) { in.readFully(new byte[3]); in.readFully(new byte[in.readInt()]); continue; }
+            in.readByte();
+            for (int n = in.readUnsignedShort(); n > 0; n--) {
+                int x = in.readUnsignedShort(), y = in.readUnsignedShort(), rw = in.readUnsignedShort(), rh = in.readUnsignedShort();
+                if (in.readInt() == -223) { screen.resize(rw, rh); continue; }
+                byte[] raw = new byte[rw * rh * 4]; in.readFully(raw);
+                int[] px = new int[rw * rh];
+                for (int i = 0; i < px.length; i++) px[i] = 0xFF000000 | (raw[i*4+2] & 255) << 16 | (raw[i*4+1] & 255) << 8 | (raw[i*4] & 255);
+                if (rw > 0 && rh > 0) screen.put(px, x, y, rw, rh);
+            }
+            Thread.sleep(30); request(true);
+        }
+    }
+    interface Msg { void write(DataOutputStream o) throws IOException; }
+    void send(Msg m) { sender.execute(() -> { DataOutputStream o = out; if (o != null) try { m.write(o); o.flush(); } catch (IOException ignored) { } }); }
+    void request(boolean inc) { send(o -> { o.write(3); o.write(inc ? 1 : 0); o.writeInt(0); o.writeShort(screen.bmp.getWidth()); o.writeShort(screen.bmp.getHeight()); }); }
+    void keyState(int k, boolean down) { send(o -> { o.write(4); o.write(down ? 1 : 0); o.writeShort(0); o.writeInt(k); }); }
+    void key(int k) { keyState(k, true); new Handler(Looper.getMainLooper()).postDelayed(() -> keyState(k, false), 300); }
+
+    class Screen extends View {
+        volatile Bitmap bmp; final RectF dst = new RectF();
+        Screen() { super(Main.this); }
+        void resize(int w, int h) { bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); postInvalidate(); }
+        void put(int[] px, int x, int y, int w, int h) { if (x + w <= bmp.getWidth() && y + h <= bmp.getHeight()) bmp.setPixels(px, 0, w, x, y, w, h); postInvalidate(); }
+        @Override protected void onDraw(Canvas c) {
+            if (bmp == null) return;
+            float k = Math.min(getWidth() / (float) bmp.getWidth(), getHeight() / (float) bmp.getHeight());
+            float w = bmp.getWidth() * k, h = bmp.getHeight() * k;
+            dst.set((getWidth() - w) / 2, (getHeight() - h) / 2, (getWidth() + w) / 2, (getHeight() + h) / 2);
+            c.drawBitmap(bmp, null, dst, null);
+        }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (bmp == null || dst.width() == 0) return true;
+            int x = (int) Math.max(0, Math.min(bmp.getWidth() - 1, (e.getX() - dst.left) * bmp.getWidth() / dst.width()));
+            int y = (int) Math.max(0, Math.min(bmp.getHeight() - 1, (e.getY() - dst.top) * bmp.getHeight() / dst.height()));
+            int down = e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL ? 0 : 1;
+            send(o -> { o.write(5); o.write(down); o.writeShort(x); o.writeShort(y); });
+            return true;
+        }
     }
 }
