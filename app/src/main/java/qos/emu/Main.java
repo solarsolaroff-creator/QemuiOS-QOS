@@ -13,7 +13,7 @@ import java.util.zip.*;
 
 public class Main extends Activity {
     static final String URL0 = "https://github.com/devos50/qemu-ios/releases/download/n72ap_v1/";
-    static Process qemu;
+    static java.lang.Process qemu;
     static volatile DataOutputStream out;
     boolean you, dark, running;
     String status = "iPod touch 2G. Первый запуск скачает около 250 МБ.";
