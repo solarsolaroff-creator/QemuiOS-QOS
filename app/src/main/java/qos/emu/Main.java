@@ -57,7 +57,7 @@ public class Main extends Activity {
                 root.addView(row);
             }
         }
-        info = new TextView(this); info.setText(status); info.setTextColor(fg); info.setPadding(dp(16), dp(8), dp(16), dp(8));
+        info = new TextView(this); info.setText(status); info.setTextColor(fg); info.setTextIsSelectable(true); info.setPadding(dp(16), dp(8), dp(16), dp(8));
         root.addView(info);
         if (running) {
             screen = new Screen(); root.addView(screen, lp(-1, 0, 1));
@@ -127,11 +127,15 @@ public class Main extends Activity {
                 say("Загрузка iOS. Это может занять несколько минут.");
                 vnc();
             } catch (Exception e) {
-                String log = "";
+                String log = "", code = "ещё работает";
+                try { if (qemu != null && qemu.waitFor(5, TimeUnit.SECONDS)) code = "" + qemu.exitValue(); } catch (InterruptedException ignored) { }
                 try (RandomAccessFile f = new RandomAccessFile(new File(getFilesDir(), "qemu.log"), "r")) {
-                    f.seek(Math.max(0, f.length() - 600)); byte[] tail = new byte[(int) (f.length() - f.getFilePointer())]; f.readFully(tail); log = new String(tail);
+                    f.seek(Math.max(0, f.length() - 400000)); byte[] tail = new byte[(int) (f.length() - f.getFilePointer())]; f.readFully(tail);
+                    StringBuilder keep = new StringBuilder();
+                    for (String line : new String(tail).split("\n")) if (!line.startsWith("sdio") && !line.contains("CMD5")) keep.append(line).append('\n');
+                    log = keep.substring(Math.max(0, keep.length() - 900));
                 } catch (IOException ignored) { }
-                say("Ошибка: " + e + "\n" + log);
+                say("Код выхода: " + code + " (" + e.getClass().getSimpleName() + ")\n" + log);
                 stopService(new android.content.Intent(this, Keep.class));
             }
         }).start();
