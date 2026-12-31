@@ -119,7 +119,7 @@ public class Main extends Activity {
                     ProcessBuilder pb = new ProcessBuilder(getApplicationInfo().nativeLibraryDir + "/libqemu.so",
                         "-L", new File(d, "data").getPath(),
                         "-M", "iPod-Touch,bootrom=" + rom + ",nand=" + (inner.isDirectory() ? inner : nand) + ",nor=" + nor,
-                        "-cpu", "max", "-serial", "null", "-monitor", "none", "-display", "none", "-vnc", "127.0.0.1:0");
+                        "-cpu", "max", "-nic", "user", "-serial", "null", "-monitor", "none", "-display", "none", "-vnc", "127.0.0.1:0");
                     pb.environment().put("TMPDIR", getCacheDir().getPath());
                     pb.redirectErrorStream(true).redirectOutput(new File(d, "qemu.log"));
                     qemu = pb.start();
