@@ -79,18 +79,39 @@ public class Main extends Activity {
         runOnUiThread(() -> { Main m = current; m.status = s; if (m.info != null) m.info.setText(s); });
     }
 
-    void fetch(String name, File to) throws IOException {
+    void fetch(String name, File to) throws Exception {
         if (to.exists()) return;
         File part = new File(to.getPath() + ".part");
-        try (InputStream in = new URL(URL0 + name).openStream(); OutputStream o = new FileOutputStream(part)) {
-            byte[] buf = new byte[65536]; long done = 0, shown = 0;
-            for (int n; (n = in.read(buf)) > 0; ) { o.write(buf, 0, n); done += n; if (done - shown > 2000000) { shown = done; say(name + ": " + done / 1000000 + " МБ"); } }
-        }
+        HttpURLConnection head = (HttpURLConnection) new URL(URL0 + name).openConnection();
+        head.setRequestMethod("HEAD");
+        long size = head.getContentLengthLong(); head.disconnect();
+        int parts = size > 8000000 ? 4 : 1;
+        java.util.concurrent.atomic.AtomicLong done = new java.util.concurrent.atomic.AtomicLong();
+        ExecutorService pool = Executors.newFixedThreadPool(parts);
+        try {
+            java.util.List<Future<?>> jobs = new java.util.ArrayList<>();
+            for (int i = 0; i < parts; i++) {
+                long from = size * i / parts, end = size * (i + 1) / parts - 1;
+                jobs.add(pool.submit(() -> {
+                    HttpURLConnection c = (HttpURLConnection) new URL(URL0 + name).openConnection();
+                    c.setReadTimeout(60000);
+                    if (parts > 1) { c.setRequestProperty("Range", "bytes=" + from + "-" + end); if (c.getResponseCode() != 206) throw new IOException("range"); }
+                    try (InputStream in = c.getInputStream(); RandomAccessFile f = new RandomAccessFile(part, "rw")) {
+                        f.seek(parts > 1 ? from : 0);
+                        byte[] buf = new byte[65536];
+                        for (int n; (n = in.read(buf)) > 0; ) { f.write(buf, 0, n); long d = done.addAndGet(n); if (d / 2000000 != (d - n) / 2000000) say(name + ": " + d / 1000000 + " МБ"); }
+                    }
+                    return null;
+                }));
+            }
+            for (Future<?> j : jobs) j.get();
+        } finally { pool.shutdownNow(); }
+        if (size > 0 && done.get() != size) throw new IOException("скачано не полностью: " + name);
         if (!part.renameTo(to)) throw new IOException("rename " + name);
     }
     void unzip(File zip, File dir) throws IOException {
         File tmp = new File(dir.getPath() + ".part");
-        try (ZipInputStream z = new ZipInputStream(new FileInputStream(zip))) {
+        try (ZipInputStream z = new ZipInputStream(new BufferedInputStream(new FileInputStream(zip), 1 << 20))) {
             byte[] buf = new byte[65536]; int count = 0;
             for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
                 File f = new File(tmp, e.getName());
