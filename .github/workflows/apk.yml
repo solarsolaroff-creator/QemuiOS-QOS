@@ -78,6 +78,9 @@ jobs:
           sed -i 's/cpu_physical_memory_read(s->baddr, &s->registers\[addr\], s->blklen \* s->numblk);/cpu_physical_memory_read(s->baddr, \&s->registers[addr], MIN((uint64_t)s->blklen * s->numblk, sizeof(s->registers) - addr));/' emu/hw/arm/ipod_touch_sdio.c
           grep -q 'registers\[0x20000\]' emu/include/hw/arm/ipod_touch_sdio.h
           grep -q 'MIN((uint64_t)s->blklen' emu/hw/arm/ipod_touch_sdio.c
+          sed -i '/err = pthread_attr_init(&attr);/,/^    }/ s/^    }$/    }\n    pthread_attr_setstacksize(\&attr, 16 << 20);/' emu/util/qemu-thread-posix.c
+          grep -q 'pthread_attr_setstacksize(&attr, 16 << 20)' emu/util/qemu-thread-posix.c
+          sed -i 's/#define COROUTINE_STACK_SIZE (1 << 20)/#define COROUTINE_STACK_SIZE (1 << 23)/' $(grep -rl 'define COROUTINE_STACK_SIZE' emu/include)
           mkdir emu/build; cd emu/build
           ../configure --target-list=arm-softmmu --cross-prefix= --cpu=aarch64 --host-cc=/usr/bin/cc --cc=$BIN/aarch64-linux-android29-clang --cxx=$BIN/aarch64-linux-android29-clang++ --without-default-features --enable-tcg --enable-pixman --enable-vnc --enable-slirp --enable-download -Ddefault_library=static --enable-pie --disable-werror --disable-tools --disable-docs --extra-cflags="-I$P/include" --extra-ldflags="-L$P/lib -lcrypto"
           ninja -j4 qemu-system-arm
