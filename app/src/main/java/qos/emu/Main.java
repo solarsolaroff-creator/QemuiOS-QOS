@@ -210,12 +210,18 @@ public class Main extends Activity {
             dst.set((getWidth() - w) / 2, (getHeight() - h) / 2, (getWidth() + w) / 2, (getHeight() + h) / 2);
             c.drawBitmap(bmp, null, dst, null);
         }
+        long pressed; Runnable release;
+        void flush() { if (release != null) { removeCallbacks(release); release.run(); } }
+        void pointer(int b, int x, int y) { send(o -> { o.write(5); o.write(b); o.writeShort(x); o.writeShort(y); }); }
         @Override public boolean onTouchEvent(MotionEvent e) {
             if (bmp == null || dst.width() == 0) return true;
             int x = (int) Math.max(0, Math.min(bmp.getWidth() - 1, (e.getX() - dst.left) * bmp.getWidth() / dst.width()));
             int y = (int) Math.max(0, Math.min(bmp.getHeight() - 1, (e.getY() - dst.top) * bmp.getHeight() / dst.height()));
             int down = e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL ? 0 : 1;
-            send(o -> { o.write(5); o.write(down); o.writeShort(x); o.writeShort(y); });
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { flush(); pressed = SystemClock.uptimeMillis(); }
+            if (down == 1) { pointer(1, x, y); return true; }
+            release = () -> { release = null; pointer(0, x, y); };
+            postDelayed(release, Math.max(0, 350 - (SystemClock.uptimeMillis() - pressed)));
             return true;
         }
     }
