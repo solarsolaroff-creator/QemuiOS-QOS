@@ -38,6 +38,42 @@ jobs:
           sed -i 's/^        s->priority = s->vect_priority\[s->current\];/        if (s->current < PL192_INT_SOURCES) s->priority = s->vect_priority[s->current];/; s/hw_error("pl192: internal error (trying to mask.*/return;/' emu/hw/intc/pl192.c
           test $(grep -c 'PL192_INT_SOURCES+2' emu/include/hw/intc/pl192.h) = 2
           grep -q 'if (s->current < PL192_INT_SOURCES) s->priority' emu/hw/intc/pl192.c
+          cat >> emu/system/main.c <<'CEOF'
+          #include <signal.h>
+          #include <unwind.h>
+          #include <dlfcn.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <unistd.h>
+          static void qos_line(const char *tag, uintptr_t pc) {
+              Dl_info d; char b[200];
+              int ok = dladdr((void *)pc, &d) && d.dli_fbase;
+              int n = snprintf(b, sizeof b, "CRASH %s %lx %s\n", tag, ok ? (unsigned long)(pc - (uintptr_t)d.dli_fbase) : (unsigned long)pc,
+                               !ok ? "jit" : d.dli_sname ? d.dli_sname : "?");
+              write(2, b, n);
+          }
+          static int qos_n;
+          static _Unwind_Reason_Code qos_frame(struct _Unwind_Context *c, void *a) {
+              qos_line("at", _Unwind_GetIP(c));
+              return ++qos_n < 14 ? _URC_NO_REASON : _URC_END_OF_STACK;
+          }
+          static void qos_crash(int sig, siginfo_t *si, void *u) {
+              ucontext_t *x = u; char b[100];
+              int n = snprintf(b, sizeof b, "\nCRASH sig %d addr %p\n", sig, si->si_addr);
+              write(2, b, n);
+              qos_line("pc", x->uc_mcontext.pc);
+              qos_line("lr", x->uc_mcontext.regs[30]);
+              _Unwind_Backtrace(qos_frame, 0);
+              _exit(139);
+          }
+          __attribute__((constructor)) static void qos_install(void) {
+              static char stack[65536];
+              stack_t s = { .ss_sp = stack, .ss_size = sizeof stack };
+              sigaltstack(&s, 0);
+              struct sigaction a = { .sa_sigaction = qos_crash, .sa_flags = SA_SIGINFO | SA_ONSTACK };
+              sigaction(SIGSEGV, &a, 0); sigaction(SIGBUS, &a, 0); sigaction(SIGABRT, &a, 0); sigaction(SIGILL, &a, 0);
+          }
+          CEOF
           mkdir emu/build; cd emu/build
           ../configure --target-list=arm-softmmu --cross-prefix= --cpu=aarch64 --host-cc=/usr/bin/cc --cc=$BIN/aarch64-linux-android29-clang --cxx=$BIN/aarch64-linux-android29-clang++ --without-default-features --enable-tcg --enable-pixman --enable-vnc --enable-slirp --enable-download -Ddefault_library=static --enable-pie --disable-werror --disable-tools --disable-docs --extra-cflags="-I$P/include" --extra-ldflags="-L$P/lib -lcrypto"
           ninja -j4 qemu-system-arm
@@ -52,5 +88,7 @@ jobs:
           mkdir -p ~/.android
           test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname CN=QemuiOS
       - run: gradle --no-daemon -q :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: { name: symbols, path: emu/build/qemu-system-arm }
       - uses: actions/upload-artifact@v4
         with: { name: QemuiOS, path: app/build/outputs/apk/debug/app-debug.apk }
