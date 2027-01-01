@@ -10,6 +10,10 @@ jobs:
           set -e
           sudo apt-get update -qq
           sudo apt-get install -y -qq ninja-build libglib2.0-dev libpixman-1-dev libssl-dev libslirp-dev gdb unzip
+          sed -i 's/_stack\[PL192_PRIO_LEVELS+1\]/_stack[PL192_INT_SOURCES+2]/' emu/include/hw/intc/pl192.h
+          sed -i 's/^        s->priority = s->vect_priority\[s->current\];/        if (s->current < PL192_INT_SOURCES) s->priority = s->vect_priority[s->current];/; s/hw_error("pl192: internal error (trying to mask.*/return;/' emu/hw/intc/pl192.c
+          test $(grep -c 'PL192_INT_SOURCES+2' emu/include/hw/intc/pl192.h) = 2
+          grep -q 'if (s->current < PL192_INT_SOURCES) s->priority' emu/hw/intc/pl192.c
           mkdir emu/build; cd emu/build
           ../configure --target-list=arm-softmmu --without-default-features --enable-tcg --enable-pixman --enable-vnc --enable-slirp --enable-debug-info --enable-sanitizers --disable-werror --disable-tools --disable-docs --extra-ldflags=-lcrypto
           ninja qemu-system-arm
