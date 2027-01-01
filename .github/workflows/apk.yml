@@ -34,6 +34,10 @@ jobs:
           printf '#!/bin/sh\nexec pkg-config --static "$@"\n' > pc; chmod +x pc
           export PKG_CONFIG=$PWD/pc AR=$BIN/llvm-ar RANLIB=$BIN/llvm-ranlib NM=$BIN/llvm-nm STRIP=$BIN/llvm-strip
           for f in $(grep -l '#include "qemu/osdep.h"' emu/hw/*/ipod_touch*.c); do sed -i '0,/#include "qemu\/osdep.h"/s//&\n#define printf(...) ((void)0)/' $f; done
+          sed -i 's/_stack\[PL192_PRIO_LEVELS+1\]/_stack[PL192_INT_SOURCES+2]/' emu/include/hw/intc/pl192.h
+          sed -i 's/^        s->priority = s->vect_priority\[s->current\];/        if (s->current < PL192_INT_SOURCES) s->priority = s->vect_priority[s->current];/; s/hw_error("pl192: internal error (trying to mask.*/return;/' emu/hw/intc/pl192.c
+          test $(grep -c 'PL192_INT_SOURCES+2' emu/include/hw/intc/pl192.h) = 2
+          grep -q 'if (s->current < PL192_INT_SOURCES) s->priority' emu/hw/intc/pl192.c
           mkdir emu/build; cd emu/build
           ../configure --target-list=arm-softmmu --cross-prefix= --cpu=aarch64 --host-cc=/usr/bin/cc --cc=$BIN/aarch64-linux-android29-clang --cxx=$BIN/aarch64-linux-android29-clang++ --without-default-features --enable-tcg --enable-pixman --enable-vnc --enable-slirp --enable-download -Ddefault_library=static --enable-pie --disable-werror --disable-tools --disable-docs --extra-cflags="-I$P/include" --extra-ldflags="-L$P/lib -lcrypto"
           ninja -j4 qemu-system-arm
