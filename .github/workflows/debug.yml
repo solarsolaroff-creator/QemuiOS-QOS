@@ -11,12 +11,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ninja-build libglib2.0-dev libpixman-1-dev libssl-dev libslirp-dev gdb unzip
           mkdir emu/build; cd emu/build
-          ../configure --target-list=arm-softmmu --without-default-features --enable-tcg --enable-pixman --enable-vnc --enable-slirp --enable-debug-info --disable-werror --disable-tools --disable-docs --extra-ldflags=-lcrypto
+          ../configure --target-list=arm-softmmu --without-default-features --enable-tcg --enable-pixman --enable-vnc --enable-slirp --enable-debug-info --enable-sanitizers --disable-werror --disable-tools --disable-docs --extra-ldflags=-lcrypto
           ninja qemu-system-arm
           cd ../..
           for f in bootrom_240_4 nor_n72ap.bin nand_n72ap.zip; do curl -fsSL --retry 5 -O https://github.com/devos50/qemu-ios/releases/download/n72ap_v1/$f; done
           unzip -q nand_n72ap.zip -d nd
           N=nd; test -d nd/nand && N=nd/nand
-          timeout -s INT 900 gdb -batch -ex 'handle SIGUSR1 nostop noprint' -ex 'handle SIGPIPE nostop noprint' -ex run -ex 'bt 25' --args emu/build/qemu-system-arm -L emu/pc-bios -M "iPod-Touch,bootrom=$PWD/bootrom_240_4,nand=$PWD/$N,nor=$PWD/nor_n72ap.bin" -cpu max -nic user -serial null -monitor none -display none -vnc 127.0.0.1:0 > gdb.log 2>&1 || true
+          ASAN_OPTIONS=detect_leaks=0 timeout -s INT 1200 emu/build/qemu-system-arm -L emu/pc-bios -M "iPod-Touch,bootrom=$PWD/bootrom_240_4,nand=$PWD/$N,nor=$PWD/nor_n72ap.bin" -cpu max -nic user -serial null -monitor none -display none -vnc 127.0.0.1:0 > gdb.log 2>&1 || true
           echo =====RESULT=====
-          grep -vE 'mbx|sdio|CMD5|lcd:' gdb.log | tail -45
+          grep -A45 -E 'ERROR: AddressSanitizer|runtime error' gdb.log | head -60
