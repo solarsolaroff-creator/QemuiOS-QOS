@@ -197,9 +197,11 @@ public class Main extends Activity {
             m.setOutputFile(video.getFileDescriptor()); m.prepare(); m.start(); recorder = m; rec.setText("Стоп");
             frames.post(new Runnable() { public void run() {
                 if (recorder != m) return;
-                Canvas c = m.getSurface().lockCanvas(null);
-                c.drawBitmap(screen.bmp, null, new Rect(0, 0, c.getWidth(), c.getHeight()), null);
-                m.getSurface().unlockCanvasAndPost(c); frames.postDelayed(this, 50);
+                try {
+                    Canvas c = m.getSurface().lockHardwareCanvas();
+                    c.drawBitmap(screen.bmp, null, new Rect(0, 0, c.getWidth(), c.getHeight()), null);
+                    m.getSurface().unlockCanvasAndPost(c); frames.postDelayed(this, 50);
+                } catch (Exception e) { toast("Запись прервана: " + e); stopRecord(); }
             } });
         } catch (Exception e) { toast("Запись не началась: " + e.getMessage()); stopRecord(); }
     }
