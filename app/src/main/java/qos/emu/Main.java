@@ -125,6 +125,19 @@ public class Main extends Activity {
         if (!tmp.renameTo(dir)) throw new IOException("rename nand");
         zip.delete();
     }
+    void patch(File nand, File done) throws IOException {
+        if (done.exists()) return;
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(getAssets().open("patch.bin")))) {
+            byte[] block = new byte[4096];
+            while (true) {
+                int x;
+                try { x = in.readInt() + 3; } catch (EOFException end) { break; }
+                in.readFully(block);
+                try (RandomAccessFile f = new RandomAccessFile(new File(nand, "cs" + x % 4 + "/" + (256 + x / 4) + ".page"), "rw")) { f.write(block); }
+            }
+        }
+        done.createNewFile();
+    }
     void start() {
         running = true; draw();
         startForegroundService(new android.content.Intent(this, Keep.class));
@@ -135,6 +148,7 @@ public class Main extends Activity {
                     fetch(rom.getName(), rom); fetch(nor.getName(), nor);
                     if (!nand.exists()) { File zip = new File(d, "nand_n72ap.zip"); fetch(zip.getName(), zip); unzip(zip, nand); }
                     File inner = new File(nand, "nand");
+                    patch(inner.isDirectory() ? inner : nand, new File(d, "patched-1"));
                     File map = new File(d, "data/keymaps/en-us"); map.getParentFile().mkdirs();
                     try (InputStream in = getAssets().open("en-us"); OutputStream o = new FileOutputStream(map)) { byte[] buf = new byte[8192]; for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n); }
                     ProcessBuilder pb = new ProcessBuilder(getApplicationInfo().nativeLibraryDir + "/libqemu.so",
