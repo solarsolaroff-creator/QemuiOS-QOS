@@ -83,10 +83,10 @@ public class Main extends Activity {
             home.setContentDescription("Home"); home.setOnClickListener(v -> key('h'));
             LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(72), dp(72)); hp.gravity = Gravity.CENTER_HORIZONTAL; hp.topMargin = dp(6);
             root.addView(home, hp);
+            root.addView(button("Legacy Store", this::store), lp(-1, dp(44), 0));
             root.addView(bar);
         } else {
             root.addView(button("Начать", this::choose), lp(-1, dp(56), 0));
-            root.addView(button("Legacy Store", this::store), lp(-1, dp(56), 0));
             root.addView(button(you ? "Стиль: Material You" : "Стиль: Material 2", () -> {
                 you = !you; getPreferences(0).edit().putBoolean("you", you).apply(); draw(); }), lp(-1, dp(56), 0));
         }
@@ -179,7 +179,7 @@ public class Main extends Activity {
                 String u = in.getText().toString().trim().replaceAll("/+$", "");
                 if (!u.startsWith("https://")) { toast("Адрес должен начинаться с https://"); return; }
                 getPreferences(0).edit().putString("ai", u).apply(); proxy(u);
-                new android.app.AlertDialog.Builder(this).setMessage("Нажми «Начать», потом открой в Safari на iPod:\n\nhttp://10.0.2.2:8080").setPositiveButton("OK", null).show();
+                new android.app.AlertDialog.Builder(this).setMessage("Открой в Safari на iPod:\n\nhttp://10.0.2.2:8080").setPositiveButton("OK", null).show();
             }).setNegativeButton("Отмена", null).show();
     }
     static volatile String target; static ServerSocket server;
