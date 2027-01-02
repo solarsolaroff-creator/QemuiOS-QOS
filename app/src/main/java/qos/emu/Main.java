@@ -169,13 +169,13 @@ public class Main extends Activity {
     }
     void store() {
         new android.app.AlertDialog.Builder(this).setTitle("Legacy Store")
-            .setItems(new String[]{"My AI Legacy · нейросеть (веб-приложение)"}, (x, i) -> myAi()).show();
+            .setItems(new String[]{"My AI Legacy и игры (открываются в Safari)"}, (x, i) -> myAi()).show();
     }
     static final String SITE = "https://app-ee5806016e6201f6.up.railway.app";
     static ServerSocket server;
     void myAi() {
         startAi();
-        new android.app.AlertDialog.Builder(this).setTitle("My AI Legacy").setMessage("Открой в Safari на iPod:\n\nhttp://10.0.2.2:8080/chat").setPositiveButton("OK", null).show();
+        new android.app.AlertDialog.Builder(this).setTitle("Legacy Store").setMessage("Открой в Safari на iPod:\n\nИгры: http://10.0.2.2:8080/games\nMy AI: http://10.0.2.2:8080/chat").setPositiveButton("OK", null).show();
     }
     void startAi() {
         if (server != null) return;
@@ -189,12 +189,55 @@ public class Main extends Activity {
         for (int c; (c = in.read()) >= 0 && c != '\n'; ) if (c != '\r') b.append((char) c);
         return b.toString();
     }
+    static final int[] g = new int[16]; static final char[] t = new char[9]; static final java.util.Random rnd = new java.util.Random();
+    static void spawn() { java.util.List<Integer> free = new java.util.ArrayList<>(); for (int i = 0; i < 16; i++) if (g[i] == 0) free.add(i); if (!free.isEmpty()) g[free.get(rnd.nextInt(free.size()))] = rnd.nextInt(10) == 0 ? 4 : 2; }
+    static void move(char d) {
+        boolean changed = false;
+        for (int n = 0; n < 4; n++) {
+            int[] at = new int[4], old = new int[4], res = new int[4];
+            for (int i = 0; i < 4; i++) { at[i] = d == 'l' ? n * 4 + i : d == 'r' ? n * 4 + 3 - i : d == 'u' ? i * 4 + n : (3 - i) * 4 + n; old[i] = g[at[i]]; }
+            int k = 0; boolean merged = false;
+            for (int v : old) if (v != 0) { if (k > 0 && res[k - 1] == v && !merged) { res[k - 1] *= 2; merged = true; } else { res[k++] = v; merged = false; } }
+            for (int i = 0; i < 4; i++) { g[at[i]] = res[i]; if (res[i] != old[i]) changed = true; }
+        }
+        if (changed) spawn();
+    }
+    static boolean win(char c) { for (String l : "012 345 678 036 147 258 048 246".split(" ")) if (t[l.charAt(0) - '0'] == c && t[l.charAt(1) - '0'] == c && t[l.charAt(2) - '0'] == c) return true; return false; }
+    static boolean full() { for (char c : t) if (c == 0) return false; return true; }
+    static synchronized String games(String path) {
+        StringBuilder p = new StringBuilder("<html><head><meta charset=utf-8><meta name=viewport content='width=device-width,user-scalable=no'><title>Игры</title><style>body{font:18px Helvetica;text-align:center;background:#c5ccd4}td{width:64px;height:64px;background:#fff;border-radius:8px;text-align:center;font:bold 22px Helvetica}a{display:inline-block;padding:10px 16px;margin:4px;background:#2d6fd0;color:#fff;border-radius:8px;text-decoration:none}</style></head><body>");
+        String q = path.contains("?") ? path.substring(path.indexOf('?') + 1) : "";
+        if (path.startsWith("/games/2048")) {
+            boolean empty = true; for (int v : g) if (v != 0) empty = false;
+            if (q.equals("new") || empty) { java.util.Arrays.fill(g, 0); spawn(); spawn(); } else if (q.length() == 1 && "lrud".contains(q)) move(q.charAt(0));
+            p.append("<h3>2048</h3><table align=center cellspacing=5>");
+            for (int i = 0; i < 16; i++) { if (i % 4 == 0) p.append("<tr>"); p.append("<td>").append(g[i] == 0 ? "" : "" + g[i]); }
+            p.append("</table><a href='?u'>&uarr;</a><br><a href='?l'>&larr;</a><a href='?d'>&darr;</a><a href='?r'>&rarr;</a><br><a href='?new'>Заново</a>");
+        } else if (path.startsWith("/games/xo")) {
+            if (q.equals("new")) java.util.Arrays.fill(t, (char) 0);
+            else if (q.matches("[0-8]") && t[q.charAt(0) - '0'] == 0 && !win('X') && !win('O')) {
+                t[q.charAt(0) - '0'] = 'X';
+                if (!win('X') && !full()) { int i; do i = rnd.nextInt(9); while (t[i] != 0); t[i] = 'O'; }
+            }
+            p.append("<h3>Крестики-нолики</h3><table align=center cellspacing=5>");
+            for (int i = 0; i < 9; i++) { if (i % 3 == 0) p.append("<tr>"); p.append("<td>").append(t[i] != 0 ? "" + t[i] : "<a href='?" + i + "'>&nbsp;</a>"); }
+            p.append("</table><p>").append(win('X') ? "Ты победил!" : win('O') ? "Победил iPod" : full() ? "Ничья" : "Твой ход").append("<p><a href='?new'>Заново</a>");
+        } else p.append("<h3>Legacy Store · Игры</h3><a href='/games/2048'>2048</a><br><a href='/games/xo'>Крестики-нолики</a><br><a href='/chat'>My AI Legacy</a>");
+        return p.append("</body></html>").toString();
+    }
     static void serve(Socket socket) {
         try (Socket c = socket) {
             c.setSoTimeout(30000);
             InputStream in = new BufferedInputStream(c.getInputStream());
             String[] first = line(in).split(" ");
             if (first.length < 2 || !first[1].startsWith("/")) return;
+            if (first[1].startsWith("/games")) {
+                while (!line(in).isEmpty()) { }
+                byte[] page = games(first[1]).getBytes("UTF-8");
+                c.getOutputStream().write(("HTTP/1.0 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: " + page.length + "\r\n\r\n").getBytes());
+                c.getOutputStream().write(page);
+                return;
+            }
             HttpURLConnection h = (HttpURLConnection) new URL(SITE + first[1]).openConnection();
             h.setRequestMethod(first[0]); h.setInstanceFollowRedirects(false); h.setReadTimeout(120000);
             int length = 0;
