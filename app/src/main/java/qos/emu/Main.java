@@ -68,7 +68,7 @@ public class Main extends Activity {
             power.setOnTouchListener((v, e) -> { if (e.getAction() == 0) keyState('p', true); else if (e.getAction() == 1 || e.getAction() == 3) keyState('p', false); return true; });
             root.addView(bar);
         } else {
-            root.addView(button("Начать", this::start), lp(-1, dp(56), 0));
+            root.addView(button("Начать", this::choose), lp(-1, dp(56), 0));
             root.addView(button(you ? "Стиль: Material You" : "Стиль: Material 2", () -> {
                 you = !you; getPreferences(0).edit().putBoolean("you", you).apply(); draw(); }), lp(-1, dp(56), 0));
         }
@@ -125,18 +125,34 @@ public class Main extends Activity {
         if (!tmp.renameTo(dir)) throw new IOException("rename nand");
         zip.delete();
     }
-    void patch(File nand, File done) throws IOException {
-        if (done.exists()) return;
-        try (DataInputStream in = new DataInputStream(new BufferedInputStream(getAssets().open("patch.bin")))) {
-            byte[] block = new byte[4096];
-            while (true) {
-                int x;
-                try { x = in.readInt() + 3; } catch (EOFException end) { break; }
-                in.readFully(block);
-                try (RandomAccessFile f = new RandomAccessFile(new File(nand, "cs" + x % 4 + "/" + (256 + x / 4) + ".page"), "rw")) { f.write(block); }
+    void pack(File dir, File img) throws IOException {
+        long perCs = 4096 * 128, area = 4 * perCs * 4160;
+        byte[] bitmap = new byte[(int) (4 * perCs / 8)], rec = new byte[4160];
+        File part = new File(img.getPath() + ".part"); part.delete();
+        int count = 0;
+        try (RandomAccessFile out = new RandomAccessFile(part, "rw")) {
+            for (int cs = 0; cs < 4; cs++) {
+                File[] pages = new File(dir, "cs" + cs).listFiles();
+                if (pages == null) continue;
+                for (File p : pages) {
+                    if (!p.getName().endsWith(".page")) continue;
+                    long n = cs * perCs + Long.parseLong(p.getName().replace(".page", ""));
+                    try (DataInputStream in = new DataInputStream(new FileInputStream(p))) { in.readFully(rec); }
+                    out.seek(n * 4160); out.write(rec);
+                    bitmap[(int) (n >> 3)] |= 1 << (int) (n & 7);
+                    if (++count % 2000 == 0) say("Подготовка диска: " + count + " страниц");
+                }
             }
+            if (count == 0) throw new IOException("нет страниц диска");
+            out.seek(area); out.write(bitmap);
+            out.setLength(area + bitmap.length + 4 * perCs * 4);
         }
-        done.createNewFile();
+        if (!part.renameTo(img)) throw new IOException("rename nand.img");
+    }
+    void choose() {
+        boolean ready = new File(getFilesDir(), "nand").exists();
+        new android.app.AlertDialog.Builder(this).setTitle("Выбери устройство")
+            .setItems(new String[]{"iPod touch 2G · iOS 2.1.1" + (ready ? "  ✓ установлен" : "  (скачать 250 МБ)")}, (x, i) -> start()).show();
     }
     void start() {
         running = true; draw();
@@ -148,12 +164,13 @@ public class Main extends Activity {
                     fetch(rom.getName(), rom); fetch(nor.getName(), nor);
                     if (!nand.exists()) { File zip = new File(d, "nand_n72ap.zip"); fetch(zip.getName(), zip); unzip(zip, nand); }
                     File inner = new File(nand, "nand");
-                    patch(inner.isDirectory() ? inner : nand, new File(d, "patched-1"));
+                    File img = new File(d, "nand.img");
+                    if (!img.exists()) pack(inner.isDirectory() ? inner : nand, img);
                     File map = new File(d, "data/keymaps/en-us"); map.getParentFile().mkdirs();
                     try (InputStream in = getAssets().open("en-us"); OutputStream o = new FileOutputStream(map)) { byte[] buf = new byte[8192]; for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n); }
                     ProcessBuilder pb = new ProcessBuilder(getApplicationInfo().nativeLibraryDir + "/libqemu.so",
                         "-L", new File(d, "data").getPath(),
-                        "-M", "iPod-Touch,bootrom=" + rom + ",nand=" + (inner.isDirectory() ? inner : nand) + ",nor=" + nor,
+                        "-M", "iPod-Touch,bootrom=" + rom + ",nand=" + img + ",nor=" + nor,
                         "-cpu", "max", "-nic", "user", "-serial", "null", "-monitor", "none", "-display", "none", "-vnc", "127.0.0.1:0");
                     pb.environment().put("TMPDIR", getCacheDir().getPath());
                     pb.redirectErrorStream(true).redirectOutput(new File(d, "qemu.log"));
