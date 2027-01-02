@@ -98,7 +98,7 @@ jobs:
       - name: iPod Store patch
         run: |
           set -e
-          sudo apt-get install -y -qq linux-modules-extra-$(uname -r) python3-pil || true
+          sudo apt-get install -y -qq python3-pil
           sudo modprobe hfsplus
           curl -fsSL --retry 5 -o /tmp/nand.zip https://github.com/devos50/qemu-ios/releases/download/n72ap_v1/nand_n72ap.zip
           mkdir -p app/src/main/assets
