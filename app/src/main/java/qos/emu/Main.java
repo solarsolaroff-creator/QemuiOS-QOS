@@ -16,6 +16,7 @@ public class Main extends Activity {
     static java.lang.Process qemu;
     static volatile DataOutputStream out;
     static Main current;
+    static volatile int gen;
     static String last;
     boolean you, dark, running;
     String status = "iPod touch 2G. Первый запуск скачает около 250 МБ.";
@@ -63,9 +64,10 @@ public class Main extends Activity {
             screen = new Screen(); root.addView(screen, lp(-1, 0, 1));
             LinearLayout bar = new LinearLayout(this);
             bar.addView(button("Home", () -> key('h')), lp(0, dp(52), 1));
-            bar.addView(button("Power (держать)", () -> {}), lp(0, dp(52), 1));
+            bar.addView(button("Power", () -> {}), lp(0, dp(52), 1));
             View power = bar.getChildAt(1);
             power.setOnTouchListener((v, e) -> { if (e.getAction() == 0) keyState('p', true); else if (e.getAction() == 1 || e.getAction() == 3) keyState('p', false); return true; });
+            bar.addView(button("Включить", this::restart), lp(0, dp(52), 1));
             root.addView(bar);
         } else {
             root.addView(button("Начать", this::choose), lp(-1, dp(56), 0));
@@ -154,7 +156,17 @@ public class Main extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Выбери устройство")
             .setItems(new String[]{"iPod touch 2G · iOS 2.1.1" + (ready ? "  ✓ установлен" : "  (скачать 250 МБ)")}, (x, i) -> start()).show();
     }
+    void restart() {
+        gen++; out = null;
+        java.lang.Process old = qemu;
+        say("Перезапуск…");
+        new Thread(() -> {
+            if (old != null) { old.destroy(); try { if (!old.waitFor(10, TimeUnit.SECONDS)) old.destroyForcibly().waitFor(); } catch (InterruptedException ignored) { } }
+            runOnUiThread(() -> current.start());
+        }).start();
+    }
     void start() {
+        final int mine = ++gen;
         running = true; draw();
         startForegroundService(new android.content.Intent(this, Keep.class));
         new Thread(() -> {
@@ -179,6 +191,7 @@ public class Main extends Activity {
                 say("Загрузка iOS. Это может занять несколько минут.");
                 vnc();
             } catch (Exception e) {
+                if (mine != gen) return;
                 String log = "", code = "ещё работает";
                 try { if (qemu != null && qemu.waitFor(5, TimeUnit.SECONDS)) code = "" + qemu.exitValue(); } catch (InterruptedException ignored) { }
                 try (RandomAccessFile f = new RandomAccessFile(new File(getFilesDir(), "qemu.log"), "r")) {
@@ -187,7 +200,9 @@ public class Main extends Activity {
                     for (String line : new String(tail).split("\n")) if (!line.startsWith("sdio") && !line.contains("CMD5")) keep.append(line).append('\n');
                     log = keep.substring(Math.max(0, keep.length() - 900));
                 } catch (IOException ignored) { }
-                say("Код выхода: " + code + " (" + e.getClass().getSimpleName() + ")\n" + log);
+                if (mine != gen) return;
+                if (code.equals("0")) say("iPod выключен. Нажми «Включить».");
+                else say("Код выхода: " + code + " (" + e.getClass().getSimpleName() + ")\n" + log);
                 stopService(new android.content.Intent(this, Keep.class));
             }
         }).start();
