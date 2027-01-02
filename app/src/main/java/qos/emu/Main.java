@@ -63,11 +63,25 @@ public class Main extends Activity {
         if (running) {
             screen = new Screen(); root.addView(screen, lp(-1, 0, 1));
             LinearLayout bar = new LinearLayout(this);
-            bar.addView(button("Home", () -> key('h')), lp(0, dp(52), 1));
-            bar.addView(button("Power", () -> {}), lp(0, dp(52), 1));
-            View power = bar.getChildAt(1);
+            bar.addView(button("Снимок", this::shot), lp(0, dp(48), 1));
+            rec = button(recorder == null ? "Запись" : "Стоп", this::record); bar.addView(rec, lp(0, dp(48), 1));
+            Button power = button("Power", () -> {}); bar.addView(power, lp(0, dp(48), 1));
             power.setOnTouchListener((v, e) -> { if (e.getAction() == 0) keyState('p', true); else if (e.getAction() == 1 || e.getAction() == 3) keyState('p', false); return true; });
-            bar.addView(button("Включить", this::restart), lp(0, dp(52), 1));
+            bar.addView(button("Включить", this::restart), lp(0, dp(48), 1));
+            View home = new View(this) {
+                final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                @Override protected void onDraw(Canvas c) {
+                    float r = getWidth() / 2f, q = r * .34f;
+                    p.setStyle(Paint.Style.FILL); p.setShader(new LinearGradient(0, 0, 0, 2 * r, 0xFF050505, isPressed() ? 0xFF888888 : 0xFF505050, Shader.TileMode.CLAMP));
+                    c.drawCircle(r, r, r - 1, p);
+                    p.setShader(null); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(r * .07f); p.setColor(0xFF9A9A9A);
+                    c.drawRoundRect(r - q, r - q, r + q, r + q, r * .14f, r * .14f, p);
+                }
+                @Override protected void drawableStateChanged() { super.drawableStateChanged(); invalidate(); }
+            };
+            home.setContentDescription("Home"); home.setOnClickListener(v -> key('h'));
+            LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(72), dp(72)); hp.gravity = Gravity.CENTER_HORIZONTAL; hp.topMargin = dp(6);
+            root.addView(home, hp);
             root.addView(bar);
         } else {
             root.addView(button("Начать", this::choose), lp(-1, dp(56), 0));
@@ -156,7 +170,51 @@ public class Main extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Выбери устройство")
             .setItems(new String[]{"iPod touch 2G · iOS 2.1.1" + (ready ? "  ✓ установлен" : "  (скачать 250 МБ)")}, (x, i) -> start()).show();
     }
+    android.media.MediaRecorder recorder; ParcelFileDescriptor video; android.net.Uri videoUri; Button rec;
+    final Handler frames = new Handler(Looper.getMainLooper());
+    void toast(String t) { Toast.makeText(this, t, Toast.LENGTH_SHORT).show(); }
+    android.net.Uri media(boolean isVideo) {
+        android.content.ContentValues v = new android.content.ContentValues();
+        v.put("_display_name", "QemuiOS_" + System.currentTimeMillis() + (isVideo ? ".mp4" : ".png"));
+        v.put("mime_type", isVideo ? "video/mp4" : "image/png");
+        v.put("relative_path", (isVideo ? "Movies" : "Pictures") + "/QemuiOS");
+        return getContentResolver().insert(isVideo ? android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI : android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+    }
+    void shot() {
+        if (screen == null || screen.bmp == null) { toast("Экран ещё не готов"); return; }
+        android.net.Uri u = media(false);
+        try (OutputStream o = getContentResolver().openOutputStream(u)) { screen.bmp.compress(Bitmap.CompressFormat.PNG, 100, o); toast("Снимок в галерее"); }
+        catch (Exception e) { toast("Не сохранилось: " + e.getMessage()); }
+    }
+    void record() {
+        if (recorder != null) { stopRecord(); return; }
+        if (screen == null || screen.bmp == null) { toast("Экран ещё не готов"); return; }
+        try {
+            videoUri = media(true); video = getContentResolver().openFileDescriptor(videoUri, "w");
+            android.media.MediaRecorder m = new android.media.MediaRecorder();
+            m.setVideoSource(2); m.setOutputFormat(2); m.setVideoEncoder(2);
+            m.setVideoSize(screen.bmp.getWidth() * 2, screen.bmp.getHeight() * 2); m.setVideoFrameRate(20); m.setVideoEncodingBitRate(4000000);
+            m.setOutputFile(video.getFileDescriptor()); m.prepare(); m.start(); recorder = m; rec.setText("Стоп");
+            frames.post(new Runnable() { public void run() {
+                if (recorder != m) return;
+                Canvas c = m.getSurface().lockCanvas(null);
+                c.drawBitmap(screen.bmp, null, new Rect(0, 0, c.getWidth(), c.getHeight()), null);
+                m.getSurface().unlockCanvasAndPost(c); frames.postDelayed(this, 50);
+            } });
+        } catch (Exception e) { toast("Запись не началась: " + e.getMessage()); stopRecord(); }
+    }
+    void stopRecord() {
+        android.media.MediaRecorder m = recorder; recorder = null;
+        boolean ok = false;
+        if (m != null) { try { m.stop(); ok = true; } catch (RuntimeException ignored) { } m.release(); }
+        try { if (video != null) video.close(); } catch (IOException ignored) { }
+        video = null;
+        if (videoUri != null) { if (ok) toast("Видео в галерее"); else getContentResolver().delete(videoUri, null, null); videoUri = null; }
+        if (rec != null) rec.setText("Запись");
+    }
+    @Override protected void onStop() { super.onStop(); if (recorder != null) stopRecord(); }
     void restart() {
+        if (recorder != null) stopRecord();
         gen++; out = null;
         java.lang.Process old = qemu;
         say("Перезапуск…");
