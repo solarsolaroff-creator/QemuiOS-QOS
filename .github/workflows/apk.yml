@@ -95,14 +95,6 @@ jobs:
       - run: |
           mkdir -p ~/.android
           test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname CN=QemuiOS
-      - name: iPod Store patch
-        run: |
-          set -e
-          sudo apt-get install -y -qq python3-pil
-          sudo modprobe hfsplus
-          curl -fsSL --retry 5 -o /tmp/nand.zip https://github.com/devos50/qemu-ios/releases/download/n72ap_v1/nand_n72ap.zip
-          mkdir -p app/src/main/assets
-          sudo /usr/bin/python3 store.py
       - run: gradle --no-daemon -q :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with: { name: symbols, path: emu/build/qemu-system-arm }
