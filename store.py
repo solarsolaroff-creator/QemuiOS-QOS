@@ -11,7 +11,11 @@ with open('/tmp/orig.img','wb') as o:
         if 0<=lba<128000: o.seek(lba*4096); o.write(z.read(n)[:4096])
 shutil.copy('/tmp/orig.img','/tmp/new.img')
 os.makedirs('/tmp/mnt',exist_ok=True)
-sh('mount','-t','hfsplus','-o','loop,force,rw','/tmp/new.img','/tmp/mnt')
+r=subprocess.run(['mount','-t','hfsplus','-o','loop,force,rw','/tmp/new.img','/tmp/mnt'])
+if r.returncode:
+    h=open('/tmp/orig.img','rb').read(1600)[1024:1100]; print('DIAG head',h.hex())
+    for x in subprocess.run(['dmesg'],capture_output=True,text=True).stdout.split('\n')[-6:]: print('DIAG',x)
+    raise SystemExit(1)
 try:
     apps='/tmp/mnt/Applications'; print(sorted(os.listdir(apps)))
     dst=apps+'/PodStore.app'; sh('cp','-a',apps+'/Calculator.app',dst)
