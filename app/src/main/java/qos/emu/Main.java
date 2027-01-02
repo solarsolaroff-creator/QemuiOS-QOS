@@ -177,12 +177,12 @@ public class Main extends Activity {
                     if (!nand.exists()) { File zip = new File(d, "nand_n72ap.zip"); fetch(zip.getName(), zip); unzip(zip, nand); }
                     File inner = new File(nand, "nand");
                     File img = new File(d, "nand.img");
-                    if (!img.exists()) pack(inner.isDirectory() ? inner : nand, img);
+                    img.delete();
                     File map = new File(d, "data/keymaps/en-us"); map.getParentFile().mkdirs();
                     try (InputStream in = getAssets().open("en-us"); OutputStream o = new FileOutputStream(map)) { byte[] buf = new byte[8192]; for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n); }
                     ProcessBuilder pb = new ProcessBuilder(getApplicationInfo().nativeLibraryDir + "/libqemu.so",
                         "-L", new File(d, "data").getPath(),
-                        "-M", "iPod-Touch,bootrom=" + rom + ",nand=" + img + ",nor=" + nor,
+                        "-M", "iPod-Touch,bootrom=" + rom + ",nand=" + (inner.isDirectory() ? inner : nand) + ",nor=" + nor,
                         "-cpu", "max", "-nic", "user", "-serial", "null", "-monitor", "none", "-display", "none", "-vnc", "127.0.0.1:0");
                     pb.environment().put("TMPDIR", getCacheDir().getPath());
                     pb.redirectErrorStream(true).redirectOutput(new File(d, "qemu.log"));
