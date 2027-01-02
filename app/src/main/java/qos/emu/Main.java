@@ -16,6 +16,7 @@ public class Main extends Activity {
     static java.lang.Process qemu;
     static volatile DataOutputStream out;
     static Main current;
+    static int model = 2;
     static volatile int gen;
     static String last;
     boolean you, dark, running;
@@ -99,6 +100,7 @@ public class Main extends Activity {
 
     void fetch(String name, File to) throws Exception {
         if (to.exists()) return;
+        String URL0 = name.contains("n45ap") || name.contains("8900") ? Main.URL0.replace("n72ap", "n45ap") : Main.URL0;
         File part = new File(to.getPath() + ".part");
         HttpURLConnection head = (HttpURLConnection) new URL(URL0 + name).openConnection();
         head.setRequestMethod("HEAD");
@@ -260,9 +262,14 @@ public class Main extends Activity {
         } catch (Exception ignored) { }
     }
     void choose() {
-        boolean ready = new File(getFilesDir(), "nand").exists();
-        new android.app.AlertDialog.Builder(this).setTitle("Выбери устройство")
-            .setItems(new String[]{"iPod touch 2G · iOS 2.1.1" + (ready ? "  ✓ установлен" : "  (скачать 250 МБ)")}, (x, i) -> start()).show();
+        boolean two = new File(getFilesDir(), "nand").exists(), one = new File(getFilesDir(), "nand1g").exists();
+        new android.app.AlertDialog.Builder(this).setTitle("Выбери устройство").setItems(new String[]{
+            "iPod touch 2G · iOS 2.1.1" + (two ? "  ✓" : "  (250 МБ)"),
+            "iPod touch 1G · iPhoneOS 1.0" + (one ? "  ✓" : "  (170 МБ)")}, (x, i) -> {
+                int m = i == 0 ? 2 : 1;
+                boolean other = m != model; model = m;
+                if (other && qemu != null && qemu.isAlive()) { running = true; draw(); restart(); } else start();
+            }).show();
     }
     android.media.MediaRecorder recorder; ParcelFileDescriptor video; android.net.Uri videoUri; Button rec;
     final Handler frames = new Handler(Looper.getMainLooper());
@@ -325,10 +332,11 @@ public class Main extends Activity {
         startForegroundService(new android.content.Intent(this, Keep.class));
         new Thread(() -> {
             try {
-                File d = getFilesDir(), rom = new File(d, "bootrom_240_4"), nor = new File(d, "nor_n72ap.bin"), nand = new File(d, "nand");
+                boolean one = model == 1;
+                File d = getFilesDir(), rom = new File(d, one ? "bootrom_s5l8900" : "bootrom_240_4"), nor = new File(d, one ? "nor_n45ap.bin" : "nor_n72ap.bin"), nand = new File(d, one ? "nand1g" : "nand"), iboot = new File(d, "iboot_204_n45ap.bin");
                 synchronized (Main.class) { if (qemu == null || !qemu.isAlive()) {
-                    fetch(rom.getName(), rom); fetch(nor.getName(), nor);
-                    if (!nand.exists()) { File zip = new File(d, "nand_n72ap.zip"); fetch(zip.getName(), zip); unzip(zip, nand); }
+                    fetch(rom.getName(), rom); fetch(nor.getName(), nor); if (one) fetch(iboot.getName(), iboot);
+                    if (!nand.exists()) { File zip = new File(d, one ? "nand_n45ap.zip" : "nand_n72ap.zip"); fetch(zip.getName(), zip); unzip(zip, nand); }
                     File inner = new File(nand, "nand");
                     File img = new File(d, "nand.img");
                     img.delete();
@@ -340,6 +348,9 @@ public class Main extends Activity {
                         "-cpu", "max", "-nic", "user", "-serial", "null", "-monitor", "none", "-display", "none", "-vnc", "127.0.0.1:0");
                     pb.environment().put("TMPDIR", getCacheDir().getPath());
                     pb.redirectErrorStream(true).redirectOutput(new File(d, "qemu.log"));
+                    if (one) pb.command(getApplicationInfo().nativeLibraryDir + "/libqemu1g.so", "-L", new File(d, "data").getPath(),
+                        "-M", "iPod-Touch,bootrom=" + rom + ",iboot=" + iboot + ",nand=" + (inner.isDirectory() ? inner : nand),
+                        "-pflash", nor.getPath(), "-cpu", "max", "-m", "1G", "-serial", "null", "-monitor", "none", "-display", "none", "-vnc", "127.0.0.1:0");
                     qemu = pb.start();
                 } }
                 say("Загрузка iOS. Это может занять несколько минут.");
