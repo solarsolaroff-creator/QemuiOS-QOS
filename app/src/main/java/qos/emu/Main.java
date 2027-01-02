@@ -29,6 +29,7 @@ public class Main extends Activity {
         dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         current = this;
+        proxy(getPreferences(0).getString("ai", ""));
         if (last != null) status = last;
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         draw();
@@ -85,6 +86,7 @@ public class Main extends Activity {
             root.addView(bar);
         } else {
             root.addView(button("Начать", this::choose), lp(-1, dp(56), 0));
+            root.addView(button("Legacy Store", this::store), lp(-1, dp(56), 0));
             root.addView(button(you ? "Стиль: Material You" : "Стиль: Material 2", () -> {
                 you = !you; getPreferences(0).edit().putBoolean("you", you).apply(); draw(); }), lp(-1, dp(56), 0));
         }
@@ -164,6 +166,62 @@ public class Main extends Activity {
             out.setLength(area + bitmap.length + 4 * perCs * 4);
         }
         if (!part.renameTo(img)) throw new IOException("rename nand.img");
+    }
+    void store() {
+        new android.app.AlertDialog.Builder(this).setTitle("Legacy Store")
+            .setItems(new String[]{"My AI Legacy · нейросеть (веб-приложение)"}, (x, i) -> myAi()).show();
+    }
+    void myAi() {
+        EditText in = new EditText(this);
+        in.setHint("https://твой-сайт.up.railway.app"); in.setText(getPreferences(0).getString("ai", ""));
+        new android.app.AlertDialog.Builder(this).setTitle("My AI Legacy").setView(in)
+            .setPositiveButton("Сохранить", (x, i) -> {
+                String u = in.getText().toString().trim().replaceAll("/+$", "");
+                if (!u.startsWith("https://")) { toast("Адрес должен начинаться с https://"); return; }
+                getPreferences(0).edit().putString("ai", u).apply(); proxy(u);
+                new android.app.AlertDialog.Builder(this).setMessage("Нажми «Начать», потом открой в Safari на iPod:\n\nhttp://10.0.2.2:8080").setPositiveButton("OK", null).show();
+            }).setNegativeButton("Отмена", null).show();
+    }
+    static volatile String target; static ServerSocket server;
+    void proxy(String url) {
+        target = url;
+        if (server != null || url.isEmpty()) return;
+        try { server = new ServerSocket(8080, 16, InetAddress.getByName("127.0.0.1")); }
+        catch (IOException e) { toast("Порт 8080 занят"); return; }
+        ExecutorService pool = Executors.newFixedThreadPool(6);
+        new Thread(() -> { while (true) try { Socket c = server.accept(); pool.execute(() -> forward(c)); } catch (IOException e) { return; } }).start();
+    }
+    static String line(InputStream in) throws IOException {
+        StringBuilder b = new StringBuilder();
+        for (int c; (c = in.read()) >= 0 && c != '\n'; ) if (c != '\r') b.append((char) c);
+        return b.toString();
+    }
+    static void forward(Socket socket) {
+        try (Socket c = socket) {
+            c.setSoTimeout(30000);
+            InputStream in = new BufferedInputStream(c.getInputStream());
+            String[] first = line(in).split(" ");
+            if (first.length < 2 || !first[1].startsWith("/")) return;
+            HttpURLConnection h = (HttpURLConnection) new URL(target + first[1]).openConnection();
+            h.setRequestMethod(first[0]); h.setInstanceFollowRedirects(false); h.setReadTimeout(90000);
+            int length = 0;
+            for (String l; !(l = line(in)).isEmpty(); ) {
+                int k = l.indexOf(':'); if (k < 0) continue;
+                String name = l.substring(0, k), value = l.substring(k + 1).trim();
+                if (name.equalsIgnoreCase("Content-Length")) length = Integer.parseInt(value);
+                if (name.matches("(?i)content-type|accept|cookie|authorization|user-agent")) h.setRequestProperty(name, value);
+            }
+            if (length > 0 && length < 1000000) { byte[] body = new byte[length]; new DataInputStream(in).readFully(body); h.setDoOutput(true); h.getOutputStream().write(body); }
+            int code = h.getResponseCode();
+            InputStream r = code >= 400 ? h.getErrorStream() : h.getInputStream();
+            OutputStream o = c.getOutputStream();
+            StringBuilder head = new StringBuilder("HTTP/1.0 " + code + " OK\r\nConnection: close\r\n");
+            for (java.util.Map.Entry<String, java.util.List<String>> e : h.getHeaderFields().entrySet())
+                if (e.getKey() != null && e.getKey().matches("(?i)content-type|set-cookie|location"))
+                    for (String v : e.getValue()) head.append(e.getKey()).append(": ").append(v.replace(target, "")).append("\r\n");
+            o.write(head.append("\r\n").toString().getBytes());
+            if (r != null) { byte[] buf = new byte[8192]; for (int n; (n = r.read(buf)) > 0; ) { o.write(buf, 0, n); o.flush(); } }
+        } catch (Exception ignored) { }
     }
     void choose() {
         boolean ready = new File(getFilesDir(), "nand").exists();
