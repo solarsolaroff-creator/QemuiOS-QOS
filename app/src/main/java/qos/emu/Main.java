@@ -171,80 +171,49 @@ public class Main extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Legacy Store")
             .setItems(new String[]{"My AI Legacy · нейросеть (веб-приложение)"}, (x, i) -> myAi()).show();
     }
-    void myAi() {
-        android.content.SharedPreferences p = getPreferences(0);
-        LinearLayout form = new LinearLayout(this); form.setOrientation(1); form.setPadding(dp(20), 0, dp(20), 0);
-        EditText url = field(form, "Адрес API (…/v1)", p.getString("ai", "https://app-ee5806016e6201f6.up.railway.app/v1"));
-        EditText key = field(form, "API-ключ", p.getString("aikey", "")); key.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
-        EditText model = field(form, "Модель (можно пусто)", p.getString("aimodel", ""));
-        new android.app.AlertDialog.Builder(this).setTitle("My AI Legacy").setView(form)
-            .setPositiveButton("Сохранить", (x, i) -> {
-                String u = url.getText().toString().trim().replaceAll("/+$", "");
-                if (!u.startsWith("https://")) { toast("Адрес должен начинаться с https://"); return; }
-                p.edit().putString("ai", u).putString("aikey", key.getText().toString().trim()).putString("aimodel", model.getText().toString().trim()).apply();
-                startAi();
-                new android.app.AlertDialog.Builder(this).setMessage("Открой в Safari на iPod:\n\nhttp://10.0.2.2:8080").setPositiveButton("OK", null).show();
-            }).setNegativeButton("Отмена", null).show();
-    }
-    EditText field(LinearLayout form, String hint, String value) { EditText e = new EditText(this); e.setHint(hint); e.setSingleLine(); e.setText(value); form.addView(e); return e; }
-    static volatile String aiUrl = "", aiKey = "", aiModel = "";
+    static final String SITE = "https://app-ee5806016e6201f6.up.railway.app";
     static ServerSocket server;
-    static final org.json.JSONArray chat = new org.json.JSONArray();
+    void myAi() {
+        startAi();
+        new android.app.AlertDialog.Builder(this).setTitle("My AI Legacy").setMessage("Открой в Safari на iPod:\n\nhttp://10.0.2.2:8080/chat").setPositiveButton("OK", null).show();
+    }
     void startAi() {
-        android.content.SharedPreferences p = getPreferences(0);
-        aiUrl = p.getString("ai", ""); aiKey = p.getString("aikey", ""); aiModel = p.getString("aimodel", "");
-        if (server != null || aiUrl.isEmpty()) return;
+        if (server != null) return;
         try { server = new ServerSocket(8080, 16, InetAddress.getByName("127.0.0.1")); }
         catch (IOException e) { toast("Порт 8080 занят"); return; }
-        new Thread(() -> { while (true) try { serve(server.accept()); } catch (IOException e) { return; } }).start();
+        ExecutorService pool = Executors.newFixedThreadPool(6);
+        new Thread(() -> { while (true) try { Socket c = server.accept(); pool.execute(() -> serve(c)); } catch (IOException e) { return; } }).start();
     }
     static String line(InputStream in) throws IOException {
         StringBuilder b = new StringBuilder();
         for (int c; (c = in.read()) >= 0 && c != '\n'; ) if (c != '\r') b.append((char) c);
         return b.toString();
     }
-    static String html(String t) { return t.replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br>"); }
-    static org.json.JSONObject api(String path, org.json.JSONObject body) throws Exception {
-        HttpURLConnection h = (HttpURLConnection) new URL(aiUrl + path).openConnection();
-        h.setReadTimeout(90000); h.setRequestProperty("Authorization", "Bearer " + aiKey);
-        if (body != null) { h.setDoOutput(true); h.setRequestProperty("Content-Type", "application/json"); h.getOutputStream().write(body.toString().getBytes("UTF-8")); }
-        int code = h.getResponseCode();
-        if (code >= 400) throw new IOException("сервер ответил " + code);
-        ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] buf = new byte[8192];
-        try (InputStream r = h.getInputStream()) { for (int n; (n = r.read(buf)) > 0; ) o.write(buf, 0, n); }
-        return new org.json.JSONObject(o.toString("UTF-8"));
-    }
     static void serve(Socket socket) {
         try (Socket c = socket) {
-            c.setSoTimeout(15000);
+            c.setSoTimeout(30000);
             InputStream in = new BufferedInputStream(c.getInputStream());
-            String first = line(in), agent = ""; int length = 0;
+            String[] first = line(in).split(" ");
+            if (first.length < 2 || !first[1].startsWith("/")) return;
+            HttpURLConnection h = (HttpURLConnection) new URL(SITE + first[1]).openConnection();
+            h.setRequestMethod(first[0]); h.setInstanceFollowRedirects(false); h.setReadTimeout(120000);
+            int length = 0;
             for (String l; !(l = line(in)).isEmpty(); ) {
-                String low = l.toLowerCase();
-                if (low.startsWith("content-length:")) length = Integer.parseInt(l.substring(15).trim());
-                if (low.startsWith("user-agent:")) agent = l;
+                int k = l.indexOf(':'); if (k < 0) continue;
+                String name = l.substring(0, k), value = l.substring(k + 1).trim();
+                if (name.equalsIgnoreCase("Content-Length")) length = Integer.parseInt(value);
+                if (name.matches("(?i)content-type|accept|cookie|user-agent|accept-language")) h.setRequestProperty(name, value);
             }
-            if (!agent.contains("iPod")) return;
-            String error = "";
-            if (first.startsWith("POST") && length > 0 && length < 100000) {
-                byte[] raw = new byte[length]; new DataInputStream(in).readFully(raw);
-                String body = new String(raw);
-                if (body.startsWith("q=")) try {
-                    String q = URLDecoder.decode(body.substring(2).split("&")[0], "UTF-8");
-                    if (aiModel.isEmpty()) aiModel = api("/models", null).getJSONArray("data").getJSONObject(0).getString("id");
-                    chat.put(new org.json.JSONObject().put("role", "user").put("content", q));
-                    while (chat.length() > 10) chat.remove(0);
-                    String answer = api("/chat/completions", new org.json.JSONObject().put("model", aiModel).put("messages", chat))
-                        .getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
-                    chat.put(new org.json.JSONObject().put("role", "assistant").put("content", answer));
-                } catch (Exception e) { error = "Ошибка: " + e.getMessage(); }
-            }
-            StringBuilder page = new StringBuilder("<html><head><meta charset=utf-8><meta name=viewport content='width=device-width'><title>My AI</title></head><body style='font:16px Helvetica;margin:10px'><h3>My AI Legacy</h3>");
-            for (int i = 0; i < chat.length(); i++) { org.json.JSONObject m = chat.getJSONObject(i); page.append(m.getString("role").equals("user") ? "<p><b>Ты:</b> " : "<p><b>AI:</b> ").append(html(m.getString("content"))); }
-            page.append("<p>").append(html(error)).append("<form method=post action='/'><input name=q size=24> <input type=submit value='Send'></form></body></html>");
-            byte[] out = page.toString().getBytes("UTF-8");
-            c.getOutputStream().write(("HTTP/1.0 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + out.length + "\r\n\r\n").getBytes());
-            c.getOutputStream().write(out);
+            if (length > 0 && length < 1000000) { byte[] body = new byte[length]; new DataInputStream(in).readFully(body); h.setDoOutput(true); h.getOutputStream().write(body); }
+            int code = h.getResponseCode();
+            InputStream r = code >= 400 ? h.getErrorStream() : h.getInputStream();
+            StringBuilder head = new StringBuilder("HTTP/1.0 " + code + " OK\r\nConnection: close\r\n");
+            for (java.util.Map.Entry<String, java.util.List<String>> e : h.getHeaderFields().entrySet())
+                if (e.getKey() != null && e.getKey().matches("(?i)content-type|set-cookie|location"))
+                    for (String v : e.getValue()) head.append(e.getKey()).append(": ").append(v.replace(SITE, "").replace("; Secure", "")).append("\r\n");
+            OutputStream o = c.getOutputStream();
+            o.write(head.append("\r\n").toString().getBytes("UTF-8"));
+            if (r != null) { byte[] buf = new byte[8192]; for (int n; (n = r.read(buf)) > 0; ) { o.write(buf, 0, n); o.flush(); } }
         } catch (Exception ignored) { }
     }
     void choose() {
